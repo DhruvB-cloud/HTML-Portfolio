@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#14121a">
+  <title>Checkout – outfit check</title>
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icon.svg">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <h1>👗 Checkout</h1>
+    <a href="todo.html">To-Do ›</a>
+  </header>
+  <nav class="tabs">
+    <button data-tab="check" class="on">Check</button>
+    <button data-tab="wardrobe">Wardrobe</button>
+    <button data-tab="settings">Settings</button>
+  </nav>
+
+  <main>
+    <!-- CHECK -->
+    <section class="view on" id="view-check">
+      <div id="camera">
+        <video id="video" autoplay playsinline muted></video>
+        <div id="countdown"></div>
+        <div id="camHint">Step back so your whole outfit is visible, then say “click”</div>
+        <button id="shutter" aria-label="Take photo"></button>
+        <button id="flip" class="btn" aria-label="Switch camera">↺</button>
+      </div>
+      <div id="start">
+        <div style="font-size:64px">🚪👀</div>
+        <h2 style="margin:0">Heading out?</h2>
+        <p>I'll ask how you feel, where you're going and when you'll be back, check the weather, look at your outfit and give it a score.</p>
+        <button class="btn primary" id="startBtn">Start check-out</button>
+        <p class="small" id="startNote"></p>
+      </div>
+      <div id="chat" hidden></div>
+      <div id="status"></div>
+      <footer class="bar" id="bar" hidden>
+        <button class="btn round" id="mic" aria-label="Talk">🎤</button>
+        <input id="text" placeholder="Type or say something… (say “click” for a photo)" autocomplete="off">
+        <button class="btn round" id="snap" aria-label="Photo">📷</button>
+        <button class="btn round primary" id="send" aria-label="Send">➤</button>
+      </footer>
+    </section>
+
+    <!-- WARDROBE -->
+    <section class="view" id="view-wardrobe">
+      <details id="addItem">
+        <summary>＋ Add a wardrobe item</summary>
+        <form class="stack" id="itemForm" style="margin-top:10px">
+          <label>Photo <input type="file" accept="image/*" capture="environment" id="itemPhoto"></label>
+          <label>Name <input id="itemName" placeholder="e.g. Navy linen shirt" required></label>
+          <label>Category
+            <select id="itemCat">
+              <option>Top</option><option>Bottom</option><option>Dress / One-piece</option><option>Ethnic</option>
+              <option>Outerwear</option><option>Shoes</option><option>Accessory</option><option>Other</option>
+            </select>
+          </label>
+          <label>Colours <input id="itemColors" placeholder="navy, white"></label>
+          <label>Notes <input id="itemNotes" placeholder="slim fit, good for summer, needs ironing…"></label>
+          <label class="row"><input type="checkbox" id="itemAI" checked> Let AI describe it from the photo</label>
+          <button class="btn primary" type="submit" id="itemSave">Save item</button>
+        </form>
+      </details>
+      <div class="small" id="wardCount" style="margin-top:10px"></div>
+      <div class="grid" id="wardGrid"></div>
+    </section>
+
+    <!-- SETTINGS -->
+    <section class="view" id="view-settings">
+      <form class="stack" id="setForm">
+        <label>Anthropic API key
+          <input id="setKey" type="password" placeholder="sk-ant-…" autocomplete="off">
+        </label>
+        <p class="small" style="margin:0">Stored only on this phone and sent only to Anthropic. Use a key with a low spend limit.</p>
+        <label>Thinking effort
+          <select id="setEffort">
+            <option value="low">Low – fastest replies</option>
+            <option value="medium">Medium – balanced (default)</option>
+            <option value="high">High – most careful verdict</option>
+          </select>
+        </label>
+        <label>Speech language
+          <select id="setLang">
+            <option value="en-IN">English (India)</option><option value="en-US">English (US)</option>
+            <option value="en-GB">English (UK)</option><option value="hi-IN">हिन्दी (Hindi)</option>
+          </select>
+        </label>
+        <label class="row"><input type="checkbox" id="setVoice"> Speak replies out loud</label>
+        <label class="row"><input type="checkbox" id="setHands"> Hands-free (keep listening after each reply)</label>
+        <label>Home city (used if GPS is off)
+          <input id="setCity" placeholder="e.g. Delhi">
+        </label>
+        <label>Camera
+          <select id="setCam"><option value="user">Front (selfie) – recommended</option><option value="environment">Back</option></select>
+        </label>
+        <button class="btn primary" type="submit">Save settings</button>
+      </form>
+      <h3>Past check-outs</h3>
+      <div id="hist" class="stack"></div>
+    </section>
+  </main>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

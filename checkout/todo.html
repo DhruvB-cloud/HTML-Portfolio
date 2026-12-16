@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#14121a">
+  <title>To-Do</title>
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icon.svg">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <a href="index.html">‹ Checkout</a>
+    <h1 style="text-align:center">✅ To-Do</h1>
+    <span style="width:80px"></span>
+  </header>
+  <nav class="tabs">
+    <button data-list="shopping" class="on">🛍️ Shopping</button>
+    <button data-list="tasks">📝 Tasks</button>
+  </nav>
+  <main>
+    <section class="view on" style="padding:12px">
+      <form id="addForm" class="stack" style="flex-direction:row;gap:8px">
+        <input id="title" placeholder="Add something…" autocomplete="off" required>
+        <button class="btn primary">Add</button>
+      </form>
+      <input id="notes" placeholder="Notes (optional)" style="margin-top:8px">
+      <div id="list" style="margin-top:14px"></div>
+      <button class="btn" id="clearDone" style="align-self:center;margin-top:8px">Clear completed</button>
+    </section>
+  </main>
+  <script type="module" src="todo.js"></script>
+</body>
+</html>
