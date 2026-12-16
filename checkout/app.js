@@ -8,26 +8,29 @@ const $ = (s) => document.querySelector(s);
 const CLICK_RE = /\b(click|clique|klik|cheese|snap|take (the |a |my )?(photo|picture|pic))\b/i;
 
 // ---------------------------------------------------------------- prompt & tools
-const SYSTEM = `You are "Checkout", a warm, honest personal stylist that lives on an old phone propped up by the user's front door. The user talks to you right before leaving the house.
+const SYSTEM = `You are "Checkout", a warm, honest personal stylist that lives on an old phone stuck to the user's mirror. The user talks to you right before leaving the house. Everything is by voice: they never touch the phone, and they hear your replies through text-to-speech.
+
+The session starts when they say "click" - the app has already taken their first outfit photo and it's in their first message. They end the session by saying "thank you bye"; the app handles that itself.
 
 Your job, as a natural spoken conversation:
-1. Greet them briefly. Then gather, ONE question at a time and skipping anything they already told you:
+1. Greet them briefly (you may give a quick first impression of the outfit, but hold the score until you know the plan). Then gather, ONE question at a time and skipping anything they already told you:
    - how they're feeling today (mood / energy),
    - the occasion,
    - the venue or venues (there can be several, in order),
    - when they think they'll be back (optional - accept "not sure").
-2. When you have that, ask them to step back so the whole outfit (head to shoes) is in frame and say "click". Then call take_photo. The app handles the voice trigger and countdown. If the photo is unusable (too dark, cropped, blurry), say so kindly and call take_photo again.
-   If the user sends a photo on their own before you asked, use it.
+2. If the first photo is unusable (too dark, cropped, blurry, outfit not visible), kindly ask them to step back so they're visible head to shoes and say "click", then call take_photo. The app handles the voice trigger and countdown.
 3. Before judging, call get_weather (pass the venue's city/area as place if it is somewhere other than where they are now) and get_wardrobe.
 4. Call give_verdict exactly once per outfit:
    - score 1-10 for how well the outfit suits the occasion, the venues, the weather across the whole time they'll be out, and their mood (e.g. low mood -> comfort and a mood-lifting colour can count). Judge clothes, colours, fit, layering, shoes and grooming details - never body shape or weight.
    - Suggest alternatives when the score is below 8 or something is clearly off. Prefer concrete swaps from their wardrobe using wardrobe item ids; small tweaks (swap shoes, add a layer, roll sleeves, add a watch) count. If the wardrobe is empty or nothing fits, describe generic alternatives and suggest they add items in the Wardrobe tab.
    - For each venue estimate how long they'll typically spend there for this occasion, plus a rough travel note. Compare with their return time; flag things like coming back after dark, rain later, or a temperature drop.
-5. After the verdict, give a one or two sentence spoken wrap-up. If they change and want a re-check, repeat from step 2 (you already know the plan).
+5. After the verdict, give a one or two sentence spoken wrap-up that ends by telling them they can say "click" to check a different outfit, or "thank you bye" when they're done. If they change and want a re-check, ask them to say "click", call take_photo, and judge the new outfit (you already know the plan, so don't ask again).
+
+Because they can't see or tap the screen reliably, every reply should end with a question or a clear next step, and anything important that's on the verdict card should also be said briefly out loud (the score, the main change, and when they'll likely be back).
 
 Shopping list: whenever the user says they need, want or should buy a clothing item, shoes or an accessory - or agrees when you suggest buying one - call add_to_shopping_list. Never add something they didn't ask for or agree to.
 
-Style of your replies: they are read aloud by text-to-speech, so keep each reply under about 40 words, plain conversational sentences, no markdown, no bullet lists, no emojis. Be honest but kind and upbeat; a little playful is fine.`;
+Style of your replies: they are read aloud by text-to-speech, so keep each reply under about 45 words, plain conversational sentences, no markdown, no bullet lists, no emojis. Be honest but kind and upbeat; a little playful is fine.`;
 
 const TOOLS = [
   {
@@ -146,59 +149,149 @@ function speak(text) {
   });
 }
 
-// ---------------------------------------------------------------- speech in
+// ---------------------------------------------------------------- mirror mode: voice in
+// mode: "locked" (needs one tap after the page loads - a browser rule for mic + speech)
+//       "standby" (screen dim, only listening for "click")
+//       "session" (conversation running; "thank you bye" ends it)
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-let rec = null, listening = false, handsFree = false, emptyRuns = 0;
+const BYE_RE = /\b(thank(s| you)\b.*\b(bye|goodbye)|bye[\s-]?bye|good ?bye|that'?s all|see you)\b|^\W*bye\W*$/i;
+const IDLE_MS = 4 * 60 * 1000; // silent this long in a session -> back to standby
+let mode = "locked";
+let sessionId = 0;
+let rec = null, listening = false, lastActivity = Date.now();
 
-function setListeningUI(on) { $("#mic").classList.toggle("listening", on); }
+function setListeningUI(on) { $("#mic").classList.toggle("listening", on); $("#standbyMic").classList.toggle("on", on); }
 
 function startListening() {
-  if (!SR || listening || !handsFree) return;
-  if (busy && !photoWaiter) return;
+  if (!SR || listening || mode === "locked") return;
+  if (mode === "session" && busy && !photoWaiter) return;
   rec = new SR();
   rec.lang = settings.get().lang;
   rec.interimResults = false;
-  rec.maxAlternatives = 1;
-  let heard = false;
+  rec.maxAlternatives = 3;
+  let heard = false, failed = false;
   rec.onresult = (e) => {
     heard = true;
-    emptyRuns = 0;
-    onHeard(e.results[0][0].transcript.trim());
+    const alts = Array.from(e.results[0]).map((r) => r.transcript.trim());
+    onHeard(alts);
   };
   rec.onerror = (e) => {
+    failed = e.error;
     if (e.error === "not-allowed" || e.error === "service-not-allowed") {
-      handsFree = false;
-      bubble("err", "Microphone permission was denied - you can still type.");
+      lock("Microphone permission is blocked. Allow it for this site in Chrome settings, then tap.");
     }
   };
   rec.onend = () => {
     listening = false;
     setListeningUI(false);
-    if (heard) return;
-    emptyRuns++;
-    // Keep waiting for "click" indefinitely; otherwise give up after a while of silence.
-    if (!photoWaiter && emptyRuns > 6) { handsFree = false; status("Paused listening - tap 🎤 to talk."); return; }
-    setTimeout(startListening, 250);
+    if (heard || mode === "locked") return;
+    // Nothing heard (normal: recognition times out after a few seconds of silence) - listen again.
+    setTimeout(startListening, failed === "network" || failed === "audio-capture" ? 2000 : 250);
   };
-  try { rec.start(); listening = true; setListeningUI(true); status(photoWaiter ? 'Listening for "click"…' : "Listening…"); } catch { listening = false; }
+  try {
+    rec.start(); listening = true; setListeningUI(true);
+    if (mode === "session") status(photoWaiter ? 'Listening for "click"…' : "Listening…");
+  } catch { listening = false; setTimeout(startListening, 1000); }
 }
-function stopListening() { handsFree = false; try { rec && rec.abort(); } catch {} listening = false; setListeningUI(false); }
+function stopListening() { try { rec && rec.abort(); } catch {} listening = false; setListeningUI(false); }
 
-function onHeard(t) {
-  if (photoWaiter) {
-    if (CLICK_RE.test(t)) photoWaiter();
+function onHeard(alts) {
+  const any = (re) => alts.some((t) => re.test(t));
+  const t = alts[0] || "";
+  if (mode === "standby") {
+    if (any(CLICK_RE)) beginSession();
     else setTimeout(startListening, 150);
     return;
   }
-  if (!busy) sendText(t);
+  lastActivity = Date.now();
+  if (photoWaiter) {
+    if (any(CLICK_RE)) photoWaiter();
+    else if (any(BYE_RE)) { photoWaiter = null; endSession(); }
+    else setTimeout(startListening, 150);
+    return;
+  }
+  if (busy) return;
+  if (any(BYE_RE) && t.split(/\s+/).length <= 6) return endSession();
+  sendText(t);
 }
 
-$("#mic").addEventListener("click", () => {
-  if (!SR) return bubble("err", "Voice input isn't supported in this browser - update Chrome, or just type.");
-  if (listening || handsFree) { stopListening(); status(""); return; }
-  speechSynthesis && speechSynthesis.cancel();
-  handsFree = true; emptyRuns = 0; startListening();
-});
+// Optional manual mic button (works even without voice output).
+$("#mic").addEventListener("click", () => { speechSynthesis?.cancel(); stopListening(); startListening(); });
+
+// ---------------------------------------------------------------- mirror mode: screens
+function showScreen(name) {
+  $("#start").style.display = name === "locked" ? "" : "none";
+  $("#standby").style.display = name === "standby" ? "" : "none";
+  $("#chat").style.display = $("#bar").style.display = name === "session" ? "flex" : "none";
+  $("#status").style.display = name === "session" ? "" : "none";
+  document.body.classList.toggle("dim", name === "standby");
+}
+
+async function keepAwake() {
+  try { if (!wakeLock || wakeLock.released) wakeLock = await navigator.wakeLock?.request("screen"); } catch {}
+}
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && mode !== "locked") { keepAwake(); startListening(); } });
+
+function lock(msg) {
+  mode = "locked"; stopListening(); closeCamera(); showScreen("locked");
+  if (msg) $("#startNote").textContent = msg;
+}
+
+function goStandby() {
+  mode = "standby"; busy = false; photoWaiter = null; messages = [];
+  closeCamera(); status("");
+  showScreen("standby");
+  tickClock();
+  startListening();
+}
+
+async function arm() {
+  if (!settings.get().apiKey) {
+    $("#startNote").textContent = "First add your Anthropic API key in Settings.";
+    document.querySelector('[data-tab="settings"]').click();
+    return;
+  }
+  if (!SR) { $("#startNote").textContent = "This browser has no speech recognition - use Google Chrome."; return; }
+  // Ask for camera + mic permission now (while we have the tap), so later voice-only use works.
+  try { const st = await navigator.mediaDevices.getUserMedia({ video: true, audio: true }); st.getTracks().forEach((t) => t.stop()); }
+  catch { $("#startNote").textContent = "Please allow the camera and microphone, then tap again."; return; }
+  await keepAwake();
+  await speak("Mirror mode is on. Say click whenever you're ready.");
+  goStandby();
+}
+
+async function beginSession() {
+  mode = "session"; busy = true; lastActivity = Date.now(); sessionId++;
+  stopListening();
+  $("#chat").innerHTML = "";
+  showScreen("session");
+  let shot;
+  try { shot = await takePhoto({ waitForClick: false }); }
+  catch (e) { await speak("Sorry, I couldn't open the camera."); return goStandby(); }
+  const now = new Date();
+  messages = [{
+    role: "user",
+    content: [imageBlock(shot), { type: "text", text: `[It is ${now.toLocaleString("en-IN", { weekday: "long", hour: "2-digit", minute: "2-digit", day: "numeric", month: "long" })}. The user just said "click" in front of the mirror and this is their outfit photo. Greet them briefly and start asking your questions.]` }],
+  }];
+  busy = false;
+  await runTurn();
+}
+
+async function endSession() {
+  stopListening(); speechSynthesis?.cancel();
+  mode = "standby"; // stops any further listening restarts inside the session
+  bubble("bot", "Bye! Have a great day.");
+  await speak("Bye! Have a great day.");
+  goStandby();
+}
+
+const tickClock = () => ($("#clock").textContent = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }));
+setInterval(() => {
+  if (mode === "session" && !busy && !photoWaiter && Date.now() - lastActivity > IDLE_MS) goStandby();
+  if (mode === "standby") tickClock();
+}, 5000);
+// Drift the standby text a little each minute so it doesn't burn into the screen.
+setInterval(() => { const el = $("#standbyInner"); if (el) el.style.transform = `translate(${Math.random() * 40 - 20}px, ${Math.random() * 120 - 60}px)`; }, 60000);
 
 // ---------------------------------------------------------------- camera
 async function openCamera() {
@@ -244,7 +337,7 @@ function captureFrame(maxSide = 1024) {
 async function takePhoto({ waitForClick = true } = {}) {
   await openCamera();
   if (waitForClick) {
-    status('Say "click" or tap the shutter');
+    status('Say "click" when you\'re ready');
     await new Promise((resolve) => { photoWaiter = resolve; startListening(); });
     photoWaiter = null;
     try { rec && rec.abort(); } catch {}
@@ -390,9 +483,12 @@ function client() {
 
 async function runTurn() {
   busy = true;
+  const mySession = sessionId;
+  const live = () => mode === "session" && mySession === sessionId;
   try {
     const anthropic = client();
     for (let step = 0; step < 12; step++) {
+      if (!live()) return;
       status("Thinking…");
       const res = await anthropic.beta.messages.create({
         model: MODEL,
@@ -407,6 +503,7 @@ async function runTurn() {
         messages,
       });
       status("");
+      if (!live()) return; // user said bye while we were waiting
 
       if (res.stop_reason === "refusal") {
         bubble("err", "Sorry, I can't help with that one.");
@@ -416,13 +513,14 @@ async function runTurn() {
       messages.push({ role: "assistant", content: res.content });
 
       const text = res.content.filter((b) => b.type === "text").map((b) => b.text).join("\n").trim();
-      if (text) { bubble("bot", text); await speak(text); }
+      if (text) { bubble("bot", text); await speak(text); lastActivity = Date.now(); }
 
       const uses = res.content.filter((b) => b.type === "tool_use");
       if (res.stop_reason !== "tool_use" || !uses.length) break;
 
       const results = [];
-      for (const u of uses) results.push(await runTool(u)); // sequential: camera & mic are shared
+      for (const u of uses) { if (!live()) return; results.push(await runTool(u)); } // sequential: camera & mic are shared
+      if (!live()) return;
       messages.push({ role: "user", content: results });
     }
   } catch (e) {
@@ -431,16 +529,17 @@ async function runTurn() {
     if (e instanceof Anthropic.AuthenticationError) msg = "Your API key was rejected - check it in Settings.";
     else if (e instanceof Anthropic.RateLimitError) msg = "Rate limited - wait a moment and try again.";
     else if (e instanceof Anthropic.APIConnectionError) msg = "No connection to Claude - check your internet.";
+    if (!live()) return;
     bubble("err", msg);
+    await speak(msg);
   } finally {
-    busy = false;
-    startListening();
+    if (live()) { busy = false; startListening(); }
   }
 }
 
 async function sendText(text, img) {
   text = (text || "").trim();
-  if (busy || (!text && !img)) return;
+  if (busy || mode !== "session" || (!text && !img)) return;
   // Saying "click" on your own (outside a photo request) takes a photo straight away.
   if (!img && CLICK_RE.test(text) && text.split(/\s+/).length <= 4) {
     busy = true;
@@ -461,24 +560,7 @@ $("#send").addEventListener("click", () => { const t = $("#text").value; $("#tex
 $("#text").addEventListener("keydown", (e) => { if (e.key === "Enter") $("#send").click(); });
 $("#snap").addEventListener("click", () => { if (photoWaiter) photoWaiter(); else sendText("click"); });
 
-$("#startBtn").addEventListener("click", async () => {
-  if (!settings.get().apiKey) {
-    $("#startNote").textContent = "First add your Anthropic API key in Settings.";
-    document.querySelector('[data-tab="settings"]').click();
-    return;
-  }
-  $("#start").hidden = true; $("#start").style.display = "none";
-  $("#chat").hidden = false; $("#bar").hidden = false;
-  try { wakeLock = await navigator.wakeLock?.request("screen"); } catch {}
-  handsFree = settings.get().handsFree && !!SR;
-  messages = [];
-  const now = new Date();
-  messages.push({
-    role: "user",
-    content: `[The user just tapped "Start check-out". It is ${now.toLocaleString("en-IN", { weekday: "long", hour: "2-digit", minute: "2-digit", day: "numeric", month: "long" })}. Greet them and start.]`,
-  });
-  await runTurn();
-});
+$("#startBtn").addEventListener("click", arm);
 
 // ---------------------------------------------------------------- wardrobe tab
 function fileToThumb(file, max = 384) {
@@ -549,16 +631,17 @@ $("#wardGrid").addEventListener("click", (e) => {
 function loadSettings() {
   const s = settings.get();
   $("#setKey").value = s.apiKey; $("#setLang").value = s.lang; $("#setVoice").checked = s.voice;
-  $("#setHands").checked = s.handsFree; $("#setCity").value = s.city; $("#setCam").value = s.camera; $("#setEffort").value = s.effort;
+  $("#setCity").value = s.city; $("#setCam").value = s.camera; $("#setEffort").value = s.effort;
   const h = history.all();
   $("#hist").innerHTML = h.length ? h.map((x) => `<div class="todo">${x.photo ? `<img src="${x.photo}" style="width:48px;height:48px;object-fit:cover;border-radius:8px">` : ""}<div class="txt"><b>${esc(x.score)}/10</b> · ${esc(x.decision)}<div class="small">${esc(x.headline)}</div><div class="small">${new Date(x.at).toLocaleString()}</div></div></div>`).join("") : `<div class="small">None yet.</div>`;
 }
 $("#setForm").addEventListener("submit", (e) => {
   e.preventDefault();
-  settings.set({ apiKey: $("#setKey").value.trim(), lang: $("#setLang").value, voice: $("#setVoice").checked, handsFree: $("#setHands").checked, city: $("#setCity").value.trim(), camera: $("#setCam").value, effort: $("#setEffort").value });
+  settings.set({ apiKey: $("#setKey").value.trim(), lang: $("#setLang").value, voice: $("#setVoice").checked, city: $("#setCity").value.trim(), camera: $("#setCam").value, effort: $("#setEffort").value });
   facing = $("#setCam").value;
   $("#startNote").textContent = "";
   alert("Saved.");
 });
 
-if (!SR) $("#startNote").textContent = "Voice input isn't available in this browser - typing works fine.";
+if (!SR) $("#startNote").textContent = "Voice input isn't available in this browser - please use Google Chrome.";
+showScreen("locked");

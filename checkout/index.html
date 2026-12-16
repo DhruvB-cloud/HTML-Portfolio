@@ -31,11 +31,17 @@
         <button id="flip" class="btn" aria-label="Switch camera">↺</button>
       </div>
       <div id="start">
-        <div style="font-size:64px">🚪👀</div>
-        <h2 style="margin:0">Heading out?</h2>
-        <p>I'll ask how you feel, where you're going and when you'll be back, check the weather, look at your outfit and give it a score.</p>
-        <button class="btn primary" id="startBtn">Start check-out</button>
+        <div style="font-size:64px">🪞</div>
+        <h2 style="margin:0">Mirror mode</h2>
+        <p>Tap once to switch on. After that it's all voice: say <b>“click”</b> to start, and <b>“thank you bye”</b> when you're done.</p>
+        <button class="btn primary" id="startBtn">Switch on</button>
         <p class="small" id="startNote"></p>
+      </div>
+      <div id="standby" style="display:none">
+        <div id="standbyInner">
+          <div id="clock"></div>
+          <div class="hint"><span id="standbyMic">●</span> Say “click”</div>
+        </div>
       </div>
       <div id="chat" hidden></div>
       <div id="status"></div>
@@ -91,7 +97,6 @@
           </select>
         </label>
         <label class="row"><input type="checkbox" id="setVoice"> Speak replies out loud</label>
-        <label class="row"><input type="checkbox" id="setHands"> Hands-free (keep listening after each reply)</label>
         <label>Home city (used if GPS is off)
           <input id="setCity" placeholder="e.g. Delhi">
         </label>

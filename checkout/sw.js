@@ -1,5 +1,5 @@
 // Network-first service worker: works offline for the app shell, always fresh when online.
-const CACHE = "checkout-v1";
+const CACHE = "checkout-v2";
 const SHELL = ["./", "./index.html", "./app.js", "./store.js", "./style.css", "./todo.html", "./todo.js", "./manifest.json", "./icon.svg"];
 
 self.addEventListener("install", (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL))); self.skipWaiting(); });

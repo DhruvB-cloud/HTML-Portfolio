@@ -1,6 +1,13 @@
 # Checkout – outfit check before you leave
 
-A small web app for an old Android phone propped up by the front door. It talks to you, takes a photo when you say **"click"**, checks the weather and your wardrobe, and gives your outfit a score from 1 to 10.
+A small web app for an old Android phone stuck to your mirror. It works entirely by voice: say **"click"** and it wakes up and takes a photo of your outfit. It then talks you through the day, checks the weather and your wardrobe, and gives the outfit a score from 1 to 10. Say **"thank you bye"** and it goes back to standby.
+
+## Mirror mode (hands-free)
+1. **Switch on (one tap, once):** Chrome only lets a page use the mic and speak after a tap. After that tap, nothing needs touching for as long as the page stays open.
+2. **Standby:** a dim black screen with a clock that only listens for "click". Anything else you say is ignored and sent nowhere.
+3. **"click":** it counts down 3‑2‑1, takes your photo, greets you and asks about your mood, occasion, venues and when you'll be back. All replies are spoken.
+4. **Verdict:** a score is shown and the key points are said out loud. Say "click" again to check a different outfit.
+5. **"thank you bye":** it says goodbye and goes back to standby. After 4 minutes of silence it also goes back to standby on its own.
 
 ## What it does
 - **Conversation (voice or text):** asks your mood, the occasion, the venue(s) and when you'll be back (optional), one question at a time, and reads its replies aloud.
@@ -15,7 +22,8 @@ A small web app for an old Android phone propped up by the front door. It talks 
 2. In Chrome: **⋮ → Add to Home screen**. It then opens full-screen like an app.
 3. Open **Settings** in the app and paste an Anthropic API key (console.anthropic.com → API keys). Set a monthly spend limit on the key.
 4. Allow camera, microphone and location when Chrome asks.
-5. Mount the phone at about chest height, facing where you stand. Leave it plugged in. The screen stays awake during a check.
+5. Stick the phone to the mirror at about chest height, front camera facing you, and leave it plugged in. The app keeps the screen on. For extra safety, turn on **Developer options → Stay awake** (screen stays on while charging).
+6. Optional: if the phone restarts or Chrome reloads the page, it needs one tap again. To avoid that, a kiosk browser such as *Fully Kiosk Browser* can open the page at boot and allow mic and audio without a tap.
 
 ## Notes
 - The model is Claude Opus 5.5, called straight from the phone. The key is stored only in this phone's browser storage. Anyone with the phone could read it, so use a key with a low limit.
